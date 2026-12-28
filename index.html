@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kathy — Family Fiduciary Portal (Read-Only)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root { --accent: #7c2d12; --accent-soft: #fffbeb; --accent-border: #fde68a; }
+    body { margin: 0; background: #f6f7f9; color: #111827; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
+    .card { background: #ffffff; border: 1px solid #e5e7eb; border-radius: 0.85rem; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }
+    .num { font-variant-numeric: tabular-nums; }
+    .badge { display: inline-flex; align-items: center; padding: 0.18rem 0.6rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }
+    .badge-ok { background: #dcfce7; color: #166534; }
+    .badge-warn { background: #fef3c7; color: #92400e; }
+    .badge-muted { background: #f3f4f6; color: #4b5563; }
+    .subtab-btn { padding: 0.65rem 0.25rem; margin-right: 1.5rem; font-size: 0.92rem; font-weight: 600; color: #6b7280; border-bottom: 2px solid transparent; cursor: pointer; background: transparent; border-top: 0; border-left: 0; border-right: 0; }
+    .subtab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+    .hidden { display: none !important; }
+    @media print {
+      @page { size: letter portrait; margin: 0.5in; }
+      body { background: #ffffff !important; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div style="height: 5px; background: #7c2d12;"></div>
+
+  <!-- SIGN-IN SCREEN (Invite-Only Magic Link — Zero Data Loaded Until Verified) -->
+  <section id="auth-screen" class="min-h-[85vh] flex items-center justify-center p-4">
+    <div class="card max-w-md w-full p-8 space-y-5">
+      <div>
+        <span class="badge badge-warn">Invite-Only · Read-Only</span>
+        <h1 class="text-2xl font-bold text-gray-900 mt-3">Kathy's Fiduciary Portal</h1>
+        <p class="text-sm text-gray-600 mt-1">
+          Private family transparency view for Kathy's finances. Enter your authorized email address to receive a one-time sign-in link in your inbox.
+        </p>
+      </div>
+
+      <form id="magic-link-form" class="space-y-3">
+        <div>
+          <label for="login-email" class="block text-xs font-semibold uppercase tracking-wider text-gray-600 mb-1">Authorized Email</label>
+          <input id="login-email" type="email" required placeholder="name@example.com"
+                 class="w-full text-sm border border-gray-300 rounded-lg px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-amber-700" />
+        </div>
+        <button id="login-btn" type="submit"
+                class="w-full text-sm font-semibold py-2.5 rounded-lg text-white hover:opacity-95"
+                style="background: #7c2d12;">
+          Send One-Time Sign-In Link
+        </button>
+      </form>
+
+      <div id="auth-message" class="hidden text-sm rounded-lg p-3 border"></div>
+
+      <p class="text-xs text-gray-500 border-t border-gray-100 pt-3">
+        No password to remember — each link works once and expires automatically. Access is restricted strictly to authorized family Power of Attorney viewers.
+      </p>
+    </div>
+  </section>
+
+  <!-- AUTHENTICATED READ-ONLY PORTAL -->
+  <div id="portal-app" class="hidden">
+    <header class="bg-white border-b border-gray-200 sticky top-0 z-30 no-print">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg font-bold text-gray-900">Kathy's Fiduciary Portal</h1>
+            <span class="badge badge-warn">Read-Only</span>
+          </div>
+          <p id="viewer-subtitle" class="text-xs text-gray-500">Kathy's accounts only · Power of Attorney transparency view</p>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <select id="period-select" class="text-sm border border-gray-300 rounded-lg px-2.5 py-1.5 bg-white text-gray-700 font-medium">
+            <option value="30">Last 30 Days</option>
+            <option value="90" selected>Last 90 Days</option>
+            <option value="180">Last 6 Months</option>
+            <option value="365">Last 12 Months</option>
+          </select>
+          <button onclick="window.print()" class="text-sm font-semibold px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100">
+            Print / Save PDF
+          </button>
+          <button id="signout-btn" class="text-sm px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50">
+            Sign Out
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <div id="portal-error" class="hidden rounded-lg border border-red-300 bg-red-50 text-red-900 px-4 py-3 text-sm font-medium"></div>
+
+      <!-- KPI Strip -->
+      <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div class="card p-4">
+          <div class="text-xs font-semibold uppercase tracking-wider text-gray-500">Cash &amp; Banking</div>
+          <div id="kpi-cash" class="text-2xl font-bold text-gray-900 mt-1 num">$0.00</div>
+          <div class="text-xs text-gray-500 mt-1">Wells Fargo &amp; Peninsula CU</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs font-semibold uppercase tracking-wider text-gray-500">Credit Card Balance</div>
+          <div id="kpi-debt" class="text-2xl font-bold text-gray-900 mt-1 num">$0.00</div>
+          <div class="text-xs text-gray-500 mt-1">Wells Fargo Active Cash</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs font-semibold uppercase tracking-wider text-gray-500">Wealth &amp; IRA</div>
+          <div id="kpi-wealth" class="text-2xl font-bold text-gray-900 mt-1 num">$0.00</div>
+          <div class="text-xs text-gray-500 mt-1">First Clearing / Corinthian</div>
+        </div>
+        <div class="card p-4" style="background: #fffbeb; border-color: #fde68a;">
+          <div class="text-xs font-semibold uppercase tracking-wider text-amber-900">Net Total</div>
+          <div id="kpi-net" class="text-2xl font-bold text-amber-950 mt-1 num">$0.00</div>
+          <div id="kpi-synced" class="text-xs text-amber-800 mt-1">Live verified balances</div>
+        </div>
+        <div class="card p-4">
+          <div class="text-xs font-semibold uppercase tracking-wider text-gray-500">Period Spending</div>
+          <div id="kpi-outflow" class="text-2xl font-bold text-gray-900 mt-1 num">$0.00</div>
+          <div class="text-xs text-gray-500 mt-1">Excl. transfers &amp; CC payments</div>
+        </div>
+      </section>
+
+      <!-- Tabs -->
+      <div class="border-b border-gray-200 flex items-center no-print">
+        <button class="subtab-btn active" data-tab="snapshot">Snapshot &amp; Charts</button>
+        <button class="subtab-btn" data-tab="transactions">All Transactions</button>
+        <button class="subtab-btn" data-tab="wealth">Wealth, RMD &amp; POA Notes</button>
+      </div>
+
+      <!-- TAB 1: SNAPSHOT -->
+      <section id="tab-snapshot" class="space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="card p-5 lg:col-span-1">
+            <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wider mb-3">Kathy's Accounts</h2>
+            <div id="accounts-list" class="divide-y divide-gray-100"></div>
+          </div>
+          <div class="space-y-6 lg:col-span-2">
+            <div class="card p-5">
+              <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wider">Monthly Cash Flow</h2>
+              <p class="text-xs text-gray-500 mb-3">Deposits vs. household spending (transfers excluded)</p>
+              <div class="h-56"><canvas id="cashflow-chart"></canvas></div>
+            </div>
+            <div class="card p-5">
+              <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wider">Net Balance &amp; Wealth Over Time</h2>
+              <p class="text-xs text-gray-500 mb-3">Daily snapshots tracked automatically on each bank sync</p>
+              <div class="h-48"><canvas id="balance-chart"></canvas></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card p-5">
+          <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wider mb-3">Top Spending Categories</h2>
+          <div id="categories-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: ALL TRANSACTIONS -->
+      <section id="tab-transactions" class="hidden space-y-4">
+        <div class="card p-4 flex flex-wrap gap-3 no-print">
+          <input id="tx-search" type="search" placeholder="Search merchant, description, or POA note..."
+                 class="flex-1 min-w-[220px] text-sm border border-gray-300 rounded-lg px-3 py-1.5" />
+          <select id="tx-account-filter" class="text-sm border border-gray-300 rounded-lg px-2.5 py-1.5 bg-white">
+            <option value="">All Accounts</option>
+          </select>
+          <select id="tx-category-filter" class="text-sm border border-gray-300 rounded-lg px-2.5 py-1.5 bg-white">
+            <option value="">All Categories</option>
+          </select>
+        </div>
+
+        <div class="card overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="min-w-full text-sm">
+              <thead class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500">
+                <tr>
+                  <th class="text-left py-2.5 px-4">Date</th>
+                  <th class="text-left py-2.5 px-4">Merchant / Description</th>
+                  <th class="text-left py-2.5 px-4">Account</th>
+                  <th class="text-left py-2.5 px-4">Category</th>
+                  <th class="text-left py-2.5 px-4">POA Notes / Receipt</th>
+                  <th class="text-right py-2.5 px-4">Amount</th>
+                </tr>
+              </thead>
+              <tbody id="tx-body" class="divide-y divide-gray-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: WEALTH, RMD, FEES & POA NOTES -->
+      <section id="tab-wealth" class="hidden space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="card p-5">
+            <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wider mb-3">Annual IRA RMD Compliance (...4476)</h2>
+            <div id="rmd-list" class="space-y-3"></div>
+          </div>
+          <div class="card p-5">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wider">Advisory Fees (Corinthian / Nations)</h2>
+              <span id="fee-pct-badge" class="badge badge-warn">0% AUM</span>
+            </div>
+            <div id="fee-summary" class="space-y-2"></div>
+          </div>
+        </div>
+
+        <div class="card p-5">
+          <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wider">24-Month Wealth Activity</h2>
+          <p class="text-xs text-gray-500 mb-3">Monthly dividends/deposits, quarterly advisory fees, and IRA RMD distributions</p>
+          <div class="h-64"><canvas id="wealth-chart"></canvas></div>
+        </div>
+
+        <div class="card p-5">
+          <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wider mb-3">POA &amp; Advisor Notes Log</h2>
+          <div id="notes-list" class="space-y-3"></div>
+        </div>
+
+        <div class="card overflow-hidden">
+          <div class="p-4 border-b border-gray-200 flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wider">Live Wealth Holdings</h2>
+              <p id="holdings-sub" class="text-xs text-gray-500"></p>
+            </div>
+            <select id="holdings-filter" class="text-sm border border-gray-300 rounded-lg px-2.5 py-1.5 bg-white no-print">
+              <option value="">Both Wealth Accounts</option>
+            </select>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="min-w-full text-sm">
+              <thead class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500">
+                <tr>
+                  <th class="text-left py-2.5 px-4">Account</th>
+                  <th class="text-left py-2.5 px-4">Ticker</th>
+                  <th class="text-left py-2.5 px-4">Security</th>
+                  <th class="text-right py-2.5 px-4">Shares</th>
+                  <th class="text-right py-2.5 px-4">Market Value</th>
+                  <th class="text-right py-2.5 px-4">Cost Basis</th>
+                  <th class="text-right py-2.5 px-4">Gain / Loss</th>
+                </tr>
+              </thead>
+              <tbody id="holdings-body" class="divide-y divide-gray-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    // Public Supabase project URL & publishable key ONLY (zero secrets here!).
+    // All authorization & Kathy-only data isolation is enforced server-side in kathy-portal-api.
+    const SUPABASE_URL = "https://sypauuguzuwpdkazcymz.supabase.co";
+    const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_kAebF_3amfILe5lbb4gwWQ_tRFznxrc";
+    const PORTAL_API_URL = `${SUPABASE_URL}/functions/v1/kathy-portal-api`;
+
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+
+    const state = { days: 90, tab: "snapshot", data: null, charts: {} };
+
+    const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const fmt = (n) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(n || 0));
+    const niceCat = (c) => (c || "Uncategorized").replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (l) => l.toUpperCase());
+
+    function showAuthMsg(msg, isErr = false) {
+      const el = document.getElementById("auth-message");
+      el.classList.remove("hidden", "bg-red-50", "border-red-300", "text-red-900", "bg-emerald-50", "border-emerald-300", "text-emerald-900");
+      el.classList.add(...(isErr ? ["bg-red-50", "border-red-300", "text-red-900"] : ["bg-emerald-50", "border-emerald-300", "text-emerald-900"]));
+      el.textContent = msg;
+    }
+
+    // 1. Magic Link Sign-In (shouldCreateUser: false prevents public signups)
+    document.getElementById("magic-link-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("login-email").value.trim().toLowerCase();
+      const btn = document.getElementById("login-btn");
+      btn.disabled = true;
+      btn.textContent = "Sending link...";
+      const { error } = await sb.auth.signInWithOtp({
+        email,
+        options: {
+          shouldCreateUser: false,
+          emailRedirectTo: window.location.origin + window.location.pathname,
+        },
+      });
+      btn.disabled = false;
+      btn.textContent = "Send One-Time Sign-In Link";
+      if (error) {
+        showAuthMsg("Sign-in link could not be sent. Please confirm you are using the exact authorized email address.", true);
+      } else {
+        showAuthMsg("Check your email inbox! Click the one-time sign-in link to open Kathy's Fiduciary Portal.", false);
+      }
+    });
+
+    document.getElementById("signout-btn").addEventListener("click", async () => {
+      await sb.auth.signOut();
+      location.reload();
+    });
+
+    // 2. Load Kathy-Only Read-Only Bundle
+    async function loadPortalData(session) {
+      const errEl = document.getElementById("portal-error");
+      errEl.classList.add("hidden");
+      const resp = await fetch(`${PORTAL_API_URL}?days=${state.days}`, {
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+        },
+      });
+      const body = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        errEl.textContent = body.error || `Unable to load portal (${resp.status})`;
+        errEl.classList.remove("hidden");
+        return;
+      }
+      state.data = body;
+      renderAll();
+    }
+
+    function renderAll() {
+      const d = state.data;
+      document.getElementById("viewer-subtitle").textContent = `Signed in as ${d.viewer.display_name} · Read-only view of Kathy's accounts only`;
+      document.getElementById("kpi-cash").textContent = fmt(d.kpis.cash_usd);
+      document.getElementById("kpi-debt").textContent = fmt(d.kpis.credit_debt_usd);
+      document.getElementById("kpi-wealth").textContent = fmt(d.kpis.wealth_usd);
+      document.getElementById("kpi-net").textContent = fmt(d.kpis.net_total_usd);
+      document.getElementById("kpi-outflow").textContent = fmt(d.kpis.period_outflow_usd);
+      if (d.kpis.last_synced_at) {
+        document.getElementById("kpi-synced").textContent = `Updated ${new Date(d.kpis.last_synced_at).toLocaleDateString()}`;
+      }
+
+      // Accounts
+      document.getElementById("accounts-list").innerHTML = d.accounts.map((a) => `
+        <div class="py-2.5 flex items-center justify-between gap-2">
+          <div>
+            <div class="text-sm font-semibold text-gray-900">${esc(a.display_name)}</div>
+            <div class="text-xs text-gray-500">${esc(a.institution_name)}${a.mask ? ` · ...${esc(a.mask)}` : ""}${a.tax_treatment === "traditional_ira" ? " · Traditional IRA" : ""}</div>
+          </div>
+          <div class="text-sm font-bold num ${a.signed_balance < 0 ? "text-red-700" : "text-gray-900"}">${fmt(a.signed_balance)}</div>
+        </div>
+      `).join("");
+
+      // Charts
+      if (state.charts.cf) state.charts.cf.destroy();
+      state.charts.cf = new Chart(document.getElementById("cashflow-chart").getContext("2d"), {
+        type: "bar",
+        data: {
+          labels: d.monthly_cashflow.map((m) => m.month),
+          datasets: [
+            { label: "Deposits", data: d.monthly_cashflow.map((m) => m.inflow), backgroundColor: "#16a34a", borderRadius: 5 },
+            { label: "Spending", data: d.monthly_cashflow.map((m) => m.outflow), backgroundColor: "#7c2d12", borderRadius: 5 },
+          ],
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" } }, scales: { y: { ticks: { callback: (v) => "$" + Number(v).toLocaleString() } } } },
+      });
+
+      if (state.charts.bal) state.charts.bal.destroy();
+      state.charts.bal = new Chart(document.getElementById("balance-chart").getContext("2d"), {
+        type: "line",
+        data: {
+          labels: d.balance_history.map((h) => h.date),
+          datasets: [
+            { label: "Total Net", data: d.balance_history.map((h) => h.net), borderColor: "#7c2d12", backgroundColor: "#7c2d1222", fill: true, tension: 0.25, pointRadius: d.balance_history.length <= 3 ? 5 : 2 },
+            { label: "Wealth & IRA", data: d.balance_history.map((h) => h.wealth), borderColor: "#d97706", borderDash: [5, 4], fill: false, tension: 0.25, pointRadius: d.balance_history.length <= 3 ? 5 : 2 },
+          ],
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" } }, scales: { y: { ticks: { callback: (v) => "$" + Number(v).toLocaleString() } } } },
+      });
+
+      // Categories
+      const maxCat = d.category_breakdown[0]?.amount || 1;
+      document.getElementById("categories-list").innerHTML = d.category_breakdown.slice(0, 8).map((c) => `
+        <div>
+          <div class="flex justify-between text-sm mb-1">
+            <span class="font-medium text-gray-800">${esc(niceCat(c.category))} <span class="text-xs text-gray-400">(${c.count})</span></span>
+            <span class="font-bold num text-gray-900">${fmt(c.amount)}</span>
+          </div>
+          <div class="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
+            <div class="h-full rounded-full" style="width:${Math.max(4, Math.round((c.amount / maxCat) * 100))}%; background:#7c2d12;"></div>
+          </div>
+        </div>
+      `).join("");
+
+      // Filter dropdowns
+      document.getElementById("tx-account-filter").innerHTML = '<option value="">All Accounts</option>' +
+        d.accounts.map((a) => `<option value="${a.id}">${esc(a.display_name)}</option>`).join("");
+      document.getElementById("tx-category-filter").innerHTML = '<option value="">All Categories</option>' +
+        d.category_breakdown.map((c) => `<option value="${esc(c.category)}">${esc(niceCat(c.category))}</option>`).join("");
+      renderTransactions();
+
+      // RMD
+      document.getElementById("rmd-list").innerHTML = d.rmd_tracking.map((r) => `
+        <div class="rounded-lg border border-gray-200 p-3.5 bg-gray-50">
+          <div class="flex justify-between items-center">
+            <span class="font-bold text-sm text-gray-900">${r.tax_year} RMD · ${esc(r.account_name)}</span>
+            <span class="badge ${r.status === "satisfied" ? "badge-ok" : "badge-warn"}">${esc(r.status.toUpperCase())}</span>
+          </div>
+          <div class="text-xs text-gray-700 mt-1.5">
+            Required: <strong class="num">${fmt(r.required_amount)}</strong> · Taken: <strong class="num text-emerald-700">${fmt(r.distributed_amount)}</strong> · Remaining: <strong class="num">${fmt(r.remaining_amount)}</strong>
+          </div>
+          ${r.notes ? `<p class="text-xs text-gray-600 mt-1.5">${esc(r.notes)}</p>` : ""}
+        </div>
+      `).join("");
+
+      // Fees
+      const fs = d.fees_summary;
+      document.getElementById("fee-pct-badge").textContent = `~${fs.est_annual_fee_pct}% / yr`;
+      document.getElementById("fee-summary").innerHTML =
+        Object.entries(fs.by_year).map(([yr, amt]) => `
+          <div class="flex justify-between py-1.5 border-b border-gray-100 text-sm">
+            <span class="text-gray-700">${esc(yr)} Fundsource Advisory Fees</span>
+            <span class="font-bold text-red-800 num">${fmt(amt)}</span>
+          </div>
+        `).join("") +
+        '<div class="text-xs font-semibold uppercase text-gray-500 pt-2">Recent Charges</div>' +
+        fs.recent_charges.slice(0, 6).map((c) => `
+          <div class="flex justify-between text-xs text-gray-600 py-0.5">
+            <span>${esc(c.date)} · ${esc(c.account_name)}</span>
+            <span class="font-semibold num">${fmt(c.amount)}</span>
+          </div>
+        `).join("");
+
+      // 24M Wealth Chart
+      if (state.charts.wealth) state.charts.wealth.destroy();
+      state.charts.wealth = new Chart(document.getElementById("wealth-chart").getContext("2d"), {
+        type: "bar",
+        data: {
+          labels: d.monthly_wealth_activity.map((m) => m.month),
+          datasets: [
+            { label: "Dividends / Deposits", data: d.monthly_wealth_activity.map((m) => m.dividends_deposits), backgroundColor: "#15803d", borderRadius: 4 },
+            { label: "Advisory Fees", data: d.monthly_wealth_activity.map((m) => m.fees), backgroundColor: "#b91c1c", borderRadius: 4 },
+            { label: "IRA RMD Distributions", data: d.monthly_wealth_activity.map((m) => m.rmd_distributions), backgroundColor: "#d97706", borderRadius: 4 },
+          ],
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" } }, scales: { y: { ticks: { callback: (v) => "$" + Number(v).toLocaleString() } } } },
+      });
+
+      // POA Notes
+      document.getElementById("notes-list").innerHTML = d.fiduciary_notes.length
+        ? d.fiduciary_notes.map((n) => `
+            <div class="rounded-lg border border-gray-200 p-4 bg-gray-50">
+              <div class="font-bold text-sm text-gray-900">${esc(n.title)} <span class="text-xs font-normal text-gray-500 ml-2">${esc(n.note_date)}</span></div>
+              <p class="text-sm text-gray-700 mt-1.5 whitespace-pre-line">${esc(n.body)}</p>
+            </div>
+          `).join("")
+        : '<p class="text-sm text-gray-500">No POA notes logged yet.</p>';
+
+      // Holdings
+      const invAccounts = d.accounts.filter((a) => a.account_type === "investment");
+      document.getElementById("holdings-sub").textContent = `${d.holdings.length} holdings as of ${d.holdings_as_of || "latest sync"}`;
+      document.getElementById("holdings-filter").innerHTML = '<option value="">Both Wealth Accounts</option>' +
+        invAccounts.map((a) => `<option value="${a.id}">${esc(a.display_name)}</option>`).join("");
+      renderHoldings("");
+    }
+
+    function renderTransactions() {
+      const q = document.getElementById("tx-search").value.trim().toLowerCase();
+      const accId = document.getElementById("tx-account-filter").value;
+      const cat = document.getElementById("tx-category-filter").value;
+      const rows = (state.data?.transactions || []).filter((t) => {
+        if (accId && String(t.account_id) !== accId) return false;
+        if (cat && t.category_primary !== cat) return false;
+        if (q) {
+          const hay = `${t.merchant_name || ""} ${t.raw_description || ""} ${t.notes || ""} ${t.custom_tag || ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      document.getElementById("tx-body").innerHTML = rows.length
+        ? rows.map((t) => `
+            <tr class="hover:bg-gray-50">
+              <td class="py-2.5 px-4 text-gray-600 num whitespace-nowrap">${esc(t.tx_date)}</td>
+              <td class="py-2.5 px-4 font-medium text-gray-900">${esc(t.merchant_name || t.raw_description)}</td>
+              <td class="py-2.5 px-4 text-xs text-gray-600 whitespace-nowrap">${esc(t.account_name)}</td>
+              <td class="py-2.5 px-4 text-xs text-gray-600">${esc(niceCat(t.category_primary))}</td>
+              <td class="py-2.5 px-4 text-xs text-gray-700">
+                ${t.notes ? `<div>${esc(t.notes)}</div>` : ""}
+                ${t.receipt_url ? `<a href="${esc(t.receipt_url)}" target="_blank" class="text-blue-700 underline">View Receipt</a>` : ""}
+              </td>
+              <td class="py-2.5 px-4 text-right font-semibold num whitespace-nowrap ${Number(t.amount) > 0 ? "text-emerald-700" : "text-gray-900"}">${fmt(t.amount)}</td>
+            </tr>
+          `).join("")
+        : '<tr><td colspan="6" class="py-8 text-center text-gray-500">No matching transactions.</td></tr>';
+    }
+
+    function renderHoldings(accFilter) {
+      const rows = (state.data?.holdings || []).filter((h) => !accFilter || String(h.account_id) === String(accFilter));
+      document.getElementById("holdings-body").innerHTML = rows.map((h) => `
+        <tr class="hover:bg-gray-50">
+          <td class="py-2 px-4 text-xs text-gray-600 whitespace-nowrap">${esc(h.account_name)}</td>
+          <td class="py-2 px-4 font-bold text-gray-900">${esc(h.ticker || "—")}</td>
+          <td class="py-2 px-4 text-gray-800">${esc(h.security_name)}</td>
+          <td class="py-2 px-4 text-right num text-gray-600">${Number(h.quantity || 0).toFixed(2)}</td>
+          <td class="py-2 px-4 text-right font-semibold num text-gray-900">${fmt(h.market_value)}</td>
+          <td class="py-2 px-4 text-right num text-gray-600">${h.cost_basis != null ? fmt(h.cost_basis) : "—"}</td>
+          <td class="py-2 px-4 text-right font-semibold num ${h.unrealized_gain_loss == null ? "text-gray-400" : h.unrealized_gain_loss >= 0 ? "text-emerald-700" : "text-red-700"}">${h.unrealized_gain_loss != null ? fmt(h.unrealized_gain_loss) : "—"}</td>
+        </tr>
+      `).join("");
+    }
+
+    // Tab & Filter Events
+    document.querySelectorAll("[data-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.tab = btn.dataset.tab;
+        document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
+        ["snapshot", "transactions", "wealth"].forEach((t) =>
+          document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== state.tab)
+        );
+      });
+    });
+    document.getElementById("period-select").addEventListener("change", async (e) => {
+      state.days = Number(e.target.value);
+      const { data } = await sb.auth.getSession();
+      if (data.session) loadPortalData(data.session);
+    });
+    document.getElementById("tx-search").addEventListener("input", renderTransactions);
+    document.getElementById("tx-account-filter").addEventListener("change", renderTransactions);
+    document.getElementById("tx-category-filter").addEventListener("change", renderTransactions);
+    document.getElementById("holdings-filter").addEventListener("change", (e) => renderHoldings(e.target.value));
+
+    // Auth State Boot
+    async function bootSession(session) {
+      if (session) {
+        document.getElementById("auth-screen").classList.add("hidden");
+        document.getElementById("portal-app").classList.remove("hidden");
+        await loadPortalData(session);
+      } else {
+        document.getElementById("portal-app").classList.add("hidden");
+        document.getElementById("auth-screen").classList.remove("hidden");
+      }
+    }
+
+    sb.auth.onAuthStateChange((_event, session) => {
+      bootSession(session);
+    });
+    sb.auth.getSession().then(({ data }) => bootSession(data.session));
+  </script>
+</body>
+</html>
