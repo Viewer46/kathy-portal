@@ -19,6 +19,18 @@
     .subtab-btn { padding: 0.65rem 0.25rem; margin-right: 1.5rem; font-size: 0.92rem; font-weight: 600; color: #6b7280; border-bottom: 2px solid transparent; cursor: pointer; background: transparent; border-top: 0; border-left: 0; border-right: 0; }
     .subtab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
     .hidden { display: none !important; }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid #e5e7eb; border-left: 1px solid #e5e7eb; border-radius: 0.5rem; overflow: hidden; }
+    .cal-dow { background: #f9fafb; padding: 0.45rem 0.5rem; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: #6b7280; text-align: center; border-right: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; }
+    .cal-cell { min-height: 96px; padding: 0.35rem; background: #ffffff; border-right: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; display: flex; flex-direction: column; gap: 0.2rem; }
+    .cal-cell.empty { background: #f9fafb; }
+    .cal-cell.today { background: #fffbeb; }
+    .cal-day-num { font-size: 0.75rem; font-weight: 700; color: #374151; width: 22px; height: 22px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; }
+    .cal-cell.today .cal-day-num { background: #7c2d12; color: #ffffff; }
+    .cal-pill { font-size: 0.7rem; line-height: 1.15; padding: 0.2rem 0.35rem; border-radius: 0.35rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; justify-content: space-between; gap: 0.25rem; }
+    .cal-pill-inflow { background: #dcfce7; color: #166534; }
+    .cal-pill-paid { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }
+    .cal-pill-upcoming { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+    .cal-pill-past { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
     @media print {
       @page { size: letter portrait; margin: 0.5in; }
       body { background: #ffffff !important; }
@@ -125,6 +137,7 @@
       <!-- Tabs -->
       <div class="border-b border-gray-200 flex items-center no-print">
         <button class="subtab-btn active" data-tab="snapshot">Snapshot &amp; Charts</button>
+        <button class="subtab-btn" data-tab="bills">Bills Calendar</button>
         <button class="subtab-btn" data-tab="transactions">All Transactions</button>
         <button class="subtab-btn" data-tab="wealth">Wealth, RMD &amp; POA Notes</button>
       </div>
@@ -153,6 +166,68 @@
         <div class="card p-5">
           <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wider mb-3">Top Spending Categories</h2>
           <div id="categories-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+        </div>
+      </section>
+
+      <!-- TAB 1B: READ-ONLY KATHY BILLS CALENDAR -->
+      <section id="tab-bills" class="hidden space-y-5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="card p-4">
+            <div class="text-xs font-semibold uppercase tracking-wider text-gray-500">Bills This Month</div>
+            <div id="bills-total" class="text-xl font-bold text-gray-900 mt-1 num">$0.00</div>
+            <div id="bills-paid" class="text-xs text-emerald-700 mt-0.5">$0.00 cleared</div>
+          </div>
+          <div class="card p-4">
+            <div class="text-xs font-semibold uppercase tracking-wider text-gray-500">Remaining Due</div>
+            <div id="bills-rem" class="text-xl font-bold text-amber-900 mt-1 num">$0.00</div>
+            <div class="text-xs text-gray-500 mt-0.5">Upcoming recurring bills</div>
+          </div>
+          <div class="card p-4">
+            <div class="text-xs font-semibold uppercase tracking-wider text-gray-500">Expected Deposits</div>
+            <div id="bills-in" class="text-xl font-bold text-emerald-700 mt-1 num">$0.00</div>
+            <div class="text-xs text-gray-500 mt-0.5">Recurring inflows</div>
+          </div>
+          <div class="card p-4" style="background:#fffbeb;border-color:#fde68a;">
+            <div class="text-xs font-semibold uppercase tracking-wider text-amber-900">Checking Cushion</div>
+            <div id="bills-cushion" class="text-xl font-bold text-amber-950 mt-1 num">$0.00</div>
+            <div class="text-xs text-amber-800 mt-0.5">Cash minus remaining bills</div>
+          </div>
+        </div>
+
+        <div class="card p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2 no-print">
+              <button id="cal-prev" class="text-sm font-semibold px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50">&larr; Prev</button>
+              <h2 id="cal-title" class="text-base font-bold text-gray-900 min-w-[150px] text-center">Month Year</h2>
+              <button id="cal-next" class="text-sm font-semibold px-3 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50">Next &rarr;</button>
+            </div>
+            <div class="flex items-center gap-2 text-xs text-gray-600">
+              <span class="badge badge-ok">Deposit</span>
+              <span class="badge badge-warn">Upcoming Bill</span>
+              <span class="badge" style="background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;">✓ Paid</span>
+            </div>
+          </div>
+          <div id="kathy-cal-grid" class="cal-grid"></div>
+        </div>
+
+        <div class="card overflow-hidden">
+          <div class="p-4 border-b border-gray-200">
+            <h3 class="text-sm font-bold text-gray-900 uppercase tracking-wider">Kathy's Recurring Bills &amp; Deposits (Read-Only)</h3>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="min-w-full text-sm">
+              <thead class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500">
+                <tr>
+                  <th class="text-left py-2.5 px-4">Bill / Deposit</th>
+                  <th class="text-left py-2.5 px-4">Account</th>
+                  <th class="text-left py-2.5 px-4">Frequency</th>
+                  <th class="text-left py-2.5 px-4">Next Expected</th>
+                  <th class="text-right py-2.5 px-4">Expected Amt</th>
+                </tr>
+              </thead>
+              <tbody id="kathy-bills-body" class="divide-y divide-gray-100"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 
@@ -255,10 +330,11 @@
 
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
-    const state = { days: 90, tab: "snapshot", data: null, charts: {} };
+    const state = { days: 90, tab: "snapshot", calYear: new Date().getFullYear(), calMonth: new Date().getMonth() + 1, data: null, charts: {} };
 
     const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     const fmt = (n) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(n || 0));
+    const fmtShort = (n) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(Number(n || 0));
     const niceCat = (c) => (c || "Uncategorized").replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (l) => l.toUpperCase());
 
     function showAuthMsg(msg, isErr = false) {
@@ -450,6 +526,124 @@
       document.getElementById("holdings-filter").innerHTML = '<option value="">Both Wealth Accounts</option>' +
         invAccounts.map((a) => `<option value="${a.id}">${esc(a.display_name)}</option>`).join("");
       renderHoldings("");
+      renderKathyBillsCalendar();
+    }
+
+    function shiftMonth(y, m, d, deltaMonths) {
+      const total = y * 12 + (m - 1) + deltaMonths;
+      const ny = Math.floor(total / 12);
+      const nm = (total % 12) + 1;
+      const maxD = new Date(ny, nm, 0).getDate();
+      return new Date(ny, nm - 1, Math.min(d, maxD));
+    }
+
+    function projectDates(anchorIso, freq, year, month) {
+      const [ay, am, ad] = anchorIso.split("-").map(Number);
+      const mStart = new Date(year, month - 1, 1);
+      const mEnd = new Date(year, month, 0);
+      const f = (freq || "monthly").toLowerCase();
+      const out = [];
+      if (["monthly", "quarterly", "annual"].includes(f)) {
+        const stepM = f === "monthly" ? 1 : f === "quarterly" ? 3 : 12;
+        let cur = new Date(ay, am - 1, ad);
+        let g = 0;
+        while (cur > mStart && g++ < 240) cur = shiftMonth(cur.getFullYear(), cur.getMonth() + 1, ad, -stepM);
+        g = 0;
+        while (cur <= mEnd && g++ < 240) {
+          if (cur >= mStart) out.push(new Date(cur));
+          cur = shiftMonth(cur.getFullYear(), cur.getMonth() + 1, ad, stepM);
+        }
+        return out;
+      }
+      const stepD = f === "weekly" ? 7 : f === "biweekly" ? 14 : 15;
+      let cur = new Date(ay, am - 1, ad);
+      while (cur > mStart) cur.setDate(cur.getDate() - stepD);
+      while (cur <= mEnd) {
+        if (cur >= mStart) out.push(new Date(cur));
+        cur.setDate(cur.getDate() + stepD);
+      }
+      return out;
+    }
+
+    function renderKathyBillsCalendar() {
+      const d = state.data;
+      if (!d) return;
+      const items = d.recurring_items || [];
+      const txs = d.transactions || [];
+      const yr = state.calYear;
+      const mo = state.calMonth;
+      const daysInMonth = new Date(yr, mo, 0).getDate();
+      const firstSun = new Date(yr, mo - 1, 1).getDay();
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const monthName = new Date(yr, mo - 1, 1).toLocaleString("en-US", { month: "long" });
+      document.getElementById("cal-title").textContent = `${monthName} ${yr}`;
+
+      const byDay = {};
+      let totalBills = 0, paidBills = 0, expIn = 0;
+
+      for (const it of items) {
+        const anchor = it.next_expected_date || it.last_date;
+        if (!anchor) continue;
+        const amt = Math.abs(Number(it.expected_amount || 0));
+        const tokens = (it.name || "").toLowerCase().split(/\s+/).filter((w) => w.length >= 3);
+        for (const occ of projectDates(anchor, it.frequency, yr, mo)) {
+          const occIso = `${occ.getFullYear()}-${String(occ.getMonth() + 1).padStart(2, "0")}-${String(occ.getDate()).padStart(2, "0")}`;
+          const matched = txs.find((t) => {
+            const ta = Number(t.amount || 0);
+            if (it.direction === "outflow" && ta >= 0) return false;
+            if (it.direction === "inflow" && ta <= 0) return false;
+            if (it.account_id && t.account_id !== it.account_id) return false;
+            const diffDays = Math.abs((new Date(t.tx_date) - occ) / 86400000);
+            if (diffDays > 5) return false;
+            const txt = `${t.merchant_name || ""} ${t.raw_description || ""}`.toLowerCase();
+            return tokens.some((tok) => txt.includes(tok)) || (amt > 0 && Math.abs(Math.abs(ta) - amt) / amt <= 0.25);
+          });
+          const status = matched ? "paid" : occIso < todayIso ? "past_due" : "upcoming";
+          const dispAmt = matched ? Math.abs(Number(matched.amount)) : amt;
+          if (it.direction === "outflow") {
+            totalBills += dispAmt;
+            if (status === "paid") paidBills += dispAmt;
+          } else {
+            expIn += dispAmt;
+          }
+          const dayNum = occ.getDate();
+          if (!byDay[dayNum]) byDay[dayNum] = [];
+          byDay[dayNum].push({ name: it.name, direction: it.direction, status, amount: dispAmt, account: it.account_name });
+        }
+      }
+
+      const rem = Math.max(totalBills - paidBills, 0);
+      document.getElementById("bills-total").textContent = fmt(totalBills);
+      document.getElementById("bills-paid").textContent = `${fmt(paidBills)} cleared`;
+      document.getElementById("bills-rem").textContent = fmt(rem);
+      document.getElementById("bills-in").textContent = fmt(expIn);
+      document.getElementById("bills-cushion").textContent = fmt((d.kpis?.cash_usd || 0) - rem);
+
+      let html = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((w) => `<div class="cal-dow">${w}</div>`).join("");
+      for (let i = 0; i < firstSun; i++) html += '<div class="cal-cell empty"></div>';
+      for (let day = 1; day <= daysInMonth; day++) {
+        const iso = `${yr}-${String(mo).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        const pills = (byDay[day] || []).map((ev) => {
+          const cls = ev.direction === "inflow" ? "cal-pill-inflow" : ev.status === "paid" ? "cal-pill-paid" : ev.status === "past_due" ? "cal-pill-past" : "cal-pill-upcoming";
+          const pfx = ev.direction === "inflow" ? "+" : ev.status === "paid" ? "✓ " : "";
+          return `<div class="cal-pill ${cls}" title="${esc(ev.name)} · ${fmt(ev.amount)} · ${esc(ev.account)}"><span class="truncate">${pfx}${esc(ev.name)}</span><span class="num">${fmtShort(ev.amount)}</span></div>`;
+        }).join("");
+        html += `<div class="cal-cell ${iso === todayIso ? "today" : ""}"><div class="cal-day-num">${day}</div>${pills}</div>`;
+      }
+      const trailing = (7 - ((firstSun + daysInMonth) % 7)) % 7;
+      for (let i = 0; i < trailing; i++) html += '<div class="cal-cell empty"></div>';
+      document.getElementById("kathy-cal-grid").innerHTML = html;
+
+      document.getElementById("kathy-bills-body").innerHTML = items.length
+        ? items.map((it) => `
+            <tr class="hover:bg-gray-50">
+              <td class="py-2.5 px-4 font-semibold text-gray-900">${esc(it.name)} <span class="badge ${it.direction === "inflow" ? "badge-ok" : "badge-warn"} ml-1">${it.direction === "inflow" ? "Deposit" : "Bill"}</span></td>
+              <td class="py-2.5 px-4 text-xs text-gray-600">${esc(it.account_name)}</td>
+              <td class="py-2.5 px-4 text-xs text-gray-600 capitalize">${esc(it.frequency || "monthly")}</td>
+              <td class="py-2.5 px-4 text-xs text-gray-600 num">${esc(it.next_expected_date || it.last_date || "—")}</td>
+              <td class="py-2.5 px-4 text-right font-semibold num">${fmt(it.expected_amount)}</td>
+            </tr>`).join("")
+        : '<tr><td colspan="5" class="py-8 text-center text-gray-500">No recurring bills tracked yet.</td></tr>';
     }
 
     function renderTransactions() {
@@ -502,10 +696,20 @@
       btn.addEventListener("click", () => {
         state.tab = btn.dataset.tab;
         document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
-        ["snapshot", "transactions", "wealth"].forEach((t) =>
+        ["snapshot", "bills", "transactions", "wealth"].forEach((t) =>
           document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== state.tab)
         );
       });
+    });
+    document.getElementById("cal-prev").addEventListener("click", () => {
+      state.calMonth -= 1;
+      if (state.calMonth < 1) { state.calMonth = 12; state.calYear -= 1; }
+      renderKathyBillsCalendar();
+    });
+    document.getElementById("cal-next").addEventListener("click", () => {
+      state.calMonth += 1;
+      if (state.calMonth > 12) { state.calMonth = 1; state.calYear += 1; }
+      renderKathyBillsCalendar();
     });
     document.getElementById("period-select").addEventListener("change", async (e) => {
       state.days = Number(e.target.value);
